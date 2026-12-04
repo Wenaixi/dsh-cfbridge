@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [0.14.4] - 2026-12-04
+
+### Fixed
+
+- **历史遗留配置键清理从未成功**：宿主 `isVolatilePath` 会沿 `schema.dict` 下钻，
+  键已被 schema 删除时返回 false，`mutate` 的 unset 必然被拒。此前代码每次启动都
+  尝试清理 `modelHiddenSkills` / `userHiddenSkills`，注定失败且无任何提示。改为输出
+  明确的 info 提示，告知用户手工删除，不再空转。
+- **`markVolatile` 绕过官方 API**：改为优先调用 `Schema.prototype.volatile()`，仅在
+  该方法不可用时才回退到写 `meta.volatile`。
+
+### Changed
+
+- `src/client.entry.ts` 的 `PanelController` 改为惰性初始化
+  （`useState(() => new PanelController(...))`），避免每次渲染都构造一个新控制器。
+
 ## [0.14.3] - 2026-11-25
 
 ### Fixed
