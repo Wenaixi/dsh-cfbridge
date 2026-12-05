@@ -6,6 +6,34 @@
 
 ## [Unreleased]
 
+## [0.14.5] - 2026-12-05
+
+### Fixed
+
+- **关闭名单在运行时不生效，必须重启宿主**：`disabledSkills` 是 volatile 字段，
+  宿主改它时不重启插件，`apply` 阶段用 `new Set(disabledSkills)` 做的快照永远不会
+  过期。用户在面板关掉某个技能后，模型仍能检索并加载它，直到宿主重启。
+  代码里 `setDisabledSkills` 的注释写着「运行时替换关闭名单」，但该方法全仓零调用，
+  `settings/document-updated` 监听器只做 `invalidate()` 与 `syncPreset()`。
+  更隐蔽的一层：`setDisabledSkills` 只定义在 `MutableSkillProvider` 上，
+  `SkillRuntime` 包装接口根本没暴露它，就算有人想调用也调不到。
+  现已补 `SkillRuntime.setDisabledSkills` 转发（Provider 未注册时先暂存名单，
+  等注册回调再交给它），并在 `settings/document-updated` 里同步最新名单。
+
+- **自愈会把健康的多插件 patch 判成损坏并整份重写**：真实 profile 的
+  `cordis.patch.yml` 里只有 cfbridge 一行，`mcp-cloudflare` 由 bundle 层提供。
+  旧健康判据要求「两行都在」，于是健康文件被判成损坏；合并时又要求重新生成的两条
+  row 全部命中（`touched === replacements.size`），对不上就退回整份重写——
+  `dsh-context`、`ponytail`、`ui-settings-general` 等插件的配置被一起抹掉。
+  备份救得回内容，但运行配置已被清空。
+  现改为「只有本文件自己声明了 mcp-cloudflare 却没给出授权模板才算坏」，
+  合并判定放宽为「命中过一条就就地替换」。
+
+- **产物 `require` 清单缺门禁**：`lib/client.js` 当前合规（只有 react 与
+  `@deepseek-ai/dsh-client-ui-primitives`），但没有断言守护。宿主按
+  `dsh.client.inject` 收窄浏览器模块表，产物 require 了却没声明的包会让整个
+  client factory 加载失败、配置面板静默消失。已在 `verify` 里新增第 (7) 段比对。
+
 ## [0.14.4] - 2026-12-04
 
 ### Fixed
