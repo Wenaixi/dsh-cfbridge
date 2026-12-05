@@ -21,27 +21,27 @@ export interface Config {
     /** 技能清单快照，由插件在发现后写回，供设置面板逐个渲染技能。 */
     availableSkills?: string[];
 }
-export declare const Config: Schema<Schemastery.ObjectS<NoInfer<{
-    providerName: Schema<string, string, "defined">;
-    skillDir: Schema<string, string, "defined">;
-    rank: Schema<number, number, "defined">;
-    cache: Schema<boolean, boolean, "defined">;
-    watchSkills: Schema<boolean, boolean, "defined">;
-    loadMode: Schema<"global" | "preset", "global" | "preset", "defined">;
-    mcpEnabled: Schema<boolean, boolean, "defined">;
-    disabledSkills: Schema<string[], string[], "defined">;
-    availableSkills: Schema<string[], string[], "defined">;
-}>>, Schemastery.ObjectT<NoInfer<{
-    providerName: Schema<string, string, "defined">;
-    skillDir: Schema<string, string, "defined">;
-    rank: Schema<number, number, "defined">;
-    cache: Schema<boolean, boolean, "defined">;
-    watchSkills: Schema<boolean, boolean, "defined">;
-    loadMode: Schema<"global" | "preset", "global" | "preset", "defined">;
-    mcpEnabled: Schema<boolean, boolean, "defined">;
-    disabledSkills: Schema<string[], string[], "defined">;
-    availableSkills: Schema<string[], string[], "defined">;
-}>>, "plain">;
+export declare const Config: Schema<Schemastery.ObjectS<{
+    providerName: Schema<string, string>;
+    skillDir: Schema<string, string>;
+    rank: Schema<number, number>;
+    cache: Schema<boolean, boolean>;
+    watchSkills: Schema<boolean, boolean>;
+    loadMode: Schema<"global" | "preset", "global" | "preset">;
+    mcpEnabled: Schema<boolean, boolean>;
+    disabledSkills: Schema<string[], string[]>;
+    availableSkills: Schema<string[], string[]>;
+}>, Schemastery.ObjectT<{
+    providerName: Schema<string, string>;
+    skillDir: Schema<string, string>;
+    rank: Schema<number, number>;
+    cache: Schema<boolean, boolean>;
+    watchSkills: Schema<boolean, boolean>;
+    loadMode: Schema<"global" | "preset", "global" | "preset">;
+    mcpEnabled: Schema<boolean, boolean>;
+    disabledSkills: Schema<string[], string[]>;
+    availableSkills: Schema<string[], string[]>;
+}>>;
 /**
  * Cloudflare 专属模式预置提示词：自动注入操作规范、检索工作流与安全审批要求。
  */
@@ -174,27 +174,27 @@ export declare function apply(ctx: Context, config?: Config): void;
 declare const _default: {
     name: string;
     inject: readonly ["skills", "settings"];
-    Config: Schema<Schemastery.ObjectS<NoInfer<{
-        providerName: Schema<string, string, "defined">;
-        skillDir: Schema<string, string, "defined">;
-        rank: Schema<number, number, "defined">;
-        cache: Schema<boolean, boolean, "defined">;
-        watchSkills: Schema<boolean, boolean, "defined">;
-        loadMode: Schema<"global" | "preset", "global" | "preset", "defined">;
-        mcpEnabled: Schema<boolean, boolean, "defined">;
-        disabledSkills: Schema<string[], string[], "defined">;
-        availableSkills: Schema<string[], string[], "defined">;
-    }>>, Schemastery.ObjectT<NoInfer<{
-        providerName: Schema<string, string, "defined">;
-        skillDir: Schema<string, string, "defined">;
-        rank: Schema<number, number, "defined">;
-        cache: Schema<boolean, boolean, "defined">;
-        watchSkills: Schema<boolean, boolean, "defined">;
-        loadMode: Schema<"global" | "preset", "global" | "preset", "defined">;
-        mcpEnabled: Schema<boolean, boolean, "defined">;
-        disabledSkills: Schema<string[], string[], "defined">;
-        availableSkills: Schema<string[], string[], "defined">;
-    }>>, "plain">;
+    Config: Schema<Schemastery.ObjectS<{
+        providerName: Schema<string, string>;
+        skillDir: Schema<string, string>;
+        rank: Schema<number, number>;
+        cache: Schema<boolean, boolean>;
+        watchSkills: Schema<boolean, boolean>;
+        loadMode: Schema<"global" | "preset", "global" | "preset">;
+        mcpEnabled: Schema<boolean, boolean>;
+        disabledSkills: Schema<string[], string[]>;
+        availableSkills: Schema<string[], string[]>;
+    }>, Schemastery.ObjectT<{
+        providerName: Schema<string, string>;
+        skillDir: Schema<string, string>;
+        rank: Schema<number, number>;
+        cache: Schema<boolean, boolean>;
+        watchSkills: Schema<boolean, boolean>;
+        loadMode: Schema<"global" | "preset", "global" | "preset">;
+        mcpEnabled: Schema<boolean, boolean>;
+        disabledSkills: Schema<string[], string[]>;
+        availableSkills: Schema<string[], string[]>;
+    }>>;
     apply: typeof apply;
     healConfig: typeof healConfig;
     extractCorruptedYaml: typeof extractCorruptedYaml;
