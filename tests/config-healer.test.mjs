@@ -197,3 +197,82 @@ test('autoHealConfigFile backs up corrupted file and regenerates clean config on
   const res2 = await autoHealConfigFile(targetPath, { backup: true })
   assert.equal(res2.healed, false, '健康文件无需再次自愈')
 })
+
+test('a healthy shared profile patch is never rewritten', async () => {
+  // 真实 web profile 的 patch 长这样：十几个插件的配置，其中 cfbridge 一行在
+  // 文件里，而 mcp-cloudflare 由 bundle 层提供、patch 里根本没有。
+  // 旧判据要求「mcp-cloudflare 与 cfbridge 两行都在」，于是这种完全健康的文件
+  // 被判成损坏；合并时又要求两条全命中，对不上就退回整份重写——
+  // dsh-context、ponytail 等插件的配置会被一起抹掉。
+  const dir = trackTemp(await mkdtemp(join(tmpdir(), 'cfbridge-shared-')))
+  const targetPath = join(dir, 'cordis.patch.yml')
+  const shared = `
+- insert:
+    - id: dsh-context
+      name: dsh-context
+      config:
+        insightsEntry: hide
+    - id: ui-settings-general
+      name: ui-settings-general
+    - id: cfbridge
+      name: "@wenaixi/cfbridge"
+      config:
+        loadMode: preset
+        disabledSkills:
+          - turnstile-spin
+    - id: ponytail
+      name: "@wenaixi/dsh-ponytail"
+      config:
+        defaultMode: lite
+`
+  await writeFile(targetPath, shared, 'utf8')
+
+  const res = await autoHealConfigFile(targetPath, { backup: true })
+  assert.equal(res.healed, false, '健康的多插件 patch 不该被判成损坏')
+
+  // 逐条确认其它插件配置一个不少，那两行本插件配置也原样保留
+  const after = await readFile(targetPath, 'utf8')
+  assert.match(after, /id:\s*dsh-context/)
+  assert.match(after, /id:\s*ui-settings-general/)
+  assert.match(after, /id:\s*ponytail/)
+  assert.match(after, /id:\s*cfbridge/)
+  assert.match(after, /- turnstile-spin/)
+})
+
+test('自愈真的触发时也只就地替换，不把同文件的其它插件冲掉', async () => {
+  // 这条才真正走到 mergeIntoExistingPatch 的失败分支：
+  // 文件里有 mcp-cloudflare 但缺授权模板 -> 判定需要自愈；
+  // 而 patch 结构里只有 cfbridge 一行可替换、mcp-cloudflare 行不在
+  // insert 数组里，于是 touched(1) !== replacements.size(2)。
+  // 旧判定在这里返回 undefined，调用方退回整份重写，把其它插件全抹掉。
+  const dir = trackTemp(await mkdtemp(join(tmpdir(), 'cfbridge-merge-')))
+  const targetPath = join(dir, 'cordis.patch.yml')
+  // 文件文本里出现 mcp-cloudflare（判据是纯文本正则，注释同样命中），
+  // 但它不是一条可替换的 row -> 重新生成的两条 row 只有 cfbridge 能替换到，
+  // touched 只有 1 条。旧判定要求 touched === 2，于是返回 undefined，
+  // 调用方退回整份重写，把下面其它插件的配置一起抹掉。
+  const withOthers = `
+# 历史遗留：id: mcp-cloudflare 曾在这里手写，现已移到 bundle 层。
+- insert:
+    - id: ui-settings-general
+      name: ui-settings-general
+    - id: cfbridge
+      name: "@wenaixi/cfbridge"
+      config:
+        loadMode: global
+    - id: ponytail
+      name: "@wenaixi/dsh-ponytail"
+      config:
+        defaultMode: lite
+`
+  await writeFile(targetPath, withOthers, 'utf8')
+
+  const res = await autoHealConfigFile(targetPath, { backup: true })
+  assert.equal(res.healed, true, '本用例必须真的触发自愈，否则测不到合并路径')
+
+  const after = await readFile(targetPath, 'utf8')
+  // 其它插件必须还在。整份重写会让它们全部消失。
+  assert.match(after, /id:\s*ui-settings-general/, '自愈后 ui-settings-general 不得消失')
+  assert.match(after, /id:\s*ponytail/, '自愈后 ponytail 不得消失')
+  assert.match(after, /defaultMode:\s*lite/, '其它插件的配置值不得丢失')
+})
