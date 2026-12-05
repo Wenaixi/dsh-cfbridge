@@ -639,6 +639,14 @@ export interface SkillRuntime {
   invalidate(): void
   /** 用真实技能目录列一次候选；Provider 未就绪或读取失败时返回空数组。 */
   listNames(signal?: AbortSignal): Promise<string[]>
+  /**
+   * 运行时替换关闭名单。
+   *
+   * 关闭名单是 volatile 字段，宿主改它时不重启插件，所以必须提供这条
+   * 运行中通道。Provider 尚未就绪时记下名单，等注册回调到来再交给它。
+   * 调用方随后应触发一次 invalidate()。
+   */
+  setDisabledSkills(names: readonly string[]): void
 }
 
 /**
@@ -660,6 +668,9 @@ function installSkillRuntime(ctx: Context, options: {
   // 宿主 control.invalidate 与 provider.invalidate 的合流入口。
   // 初始为 no-op：宿主尚未回调时收到失效请求是合法的（仅一次空刷新）。
   let invalidateCatalog: () => void = () => {}
+  // Provider 就绪前收到的关闭名单先存在这里，注册回调里一次性交给它。
+  // 否则控制面在注册完成前发来的更新会被丢掉，之后又没有补发时机。
+  let pendingDisabled: readonly string[] | undefined
 
   const dispose = ctx.skills.registerProvider((control) => {
     const provider = createSkillProvider({
@@ -669,12 +680,13 @@ function installSkillRuntime(ctx: Context, options: {
       rank: options.rank,
       cacheEnabled: options.cacheEnabled,
       onInvalidate: control.invalidate,
-      disabledSkills: options.disabledSkills,
+      disabledSkills: pendingDisabled ?? options.disabledSkills,
       hiddenSkills: options.hiddenSkills,
       loadMode: options.loadMode,
       agentPresets: options.agentPresets,
     })
     liveProvider = provider
+    pendingDisabled = undefined
     // 闭包捕获安全：provider 只持有 control.invalidate 这一个函数引用，
     // 宿主对已 dispose 的注册调用 invalidate 按 dsh-skill 契约是 no-op（不会抛错），
     // 因此 watcher 在卸载竞态窗口内触发也不会崩，仅是一次空刷新。
@@ -686,6 +698,15 @@ function installSkillRuntime(ctx: Context, options: {
     {
       current: () => liveProvider,
       invalidate: () => invalidateCatalog(),
+      setDisabledSkills(names: readonly string[]) {
+        const provider = liveProvider
+        if (provider === undefined) {
+          // Provider 还没注册：先记下，注册回调里会用它替代初始名单。
+          pendingDisabled = names
+          return
+        }
+        provider.setDisabledSkills(names)
+      },
       async listNames(signal?: AbortSignal) {
         const provider = liveProvider
         if (provider === undefined) return []
@@ -1087,6 +1108,26 @@ export function apply(ctx: Context, config: Config = {
     return healed.mcpEnabled
   }
 
+  /**
+   * 实时读取关闭名单。
+   *
+   * 关闭名单是 volatile 字段：宿主改它时只把新值原地写进运行中 fiber 的引用，
+   * 不重启插件，所以 apply 阶段那份快照永远不会过期。必须每次现读，
+   * 否则用户在面板关掉某个技能后，要重启宿主才生效。
+   */
+  const getDisabledSkills = (): string[] => {
+    if (settings !== undefined && typeof settings.describe === 'function') {
+      try {
+        const view = settings.describe().find((entry: any) => entry.ns === providerName)
+        const live = (view as any)?.user?.disabledSkills ?? (view as any)?.value?.disabledSkills
+        if (Array.isArray(live)) {
+          return live.filter((name: unknown): name is string => typeof name === 'string' && name.length > 0)
+        }
+      } catch {}
+    }
+    return healed.disabledSkills
+  }
+
   // 去重并丢弃空串：配置由 UI 写回，脏值不应变成一次真实比对。
   const disabledSkills = healed.disabledSkills
   const hiddenSkills: SkillVisibility = {}
@@ -1173,6 +1214,10 @@ export function apply(ctx: Context, config: Config = {
 
     const disposeSettingsListener = (ctx as any).on('settings/document-updated', (ns: string) => {
       if (ns === providerName) {
+        // 关闭名单是 volatile 字段，宿主改动不会重启插件，apply 阶段的快照
+        // 永远停在旧值。这里必须把最新名单同步给 runtime，否则面板上关掉的
+        // 技能在宿主重启前仍然可以被模型检索到。
+        runtime.setDisabledSkills(getDisabledSkills())
         if (!isPublishingCatalog) {
           runtime.invalidate()
         }

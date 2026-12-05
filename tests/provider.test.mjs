@@ -43,6 +43,63 @@ function context() {
   }
 }
 
+test('settings/document-updated 把最新关闭名单同步给运行中的 provider', async () => {
+  // 这条钉住的是接线，不是 provider 自身能力：宿主改关闭名单时不重启插件，
+  // 若监听器不发名单给 runtime，用户在面板关掉的技能要重启宿主才失效。
+  const root = await fixture()
+  const listeners = []
+  let liveConfig = { disabledSkills: [] }
+  const settings = {
+    describe() {
+      return [{ ns: 'cfbridge', value: liveConfig, user: liveConfig }]
+    },
+    update() { return Promise.resolve() },
+    configure() { return () => {} },
+  }
+  const ctx = {
+    logger: { warn() {}, debug() {}, info() {} },
+    settings,
+    skills: {
+      registerProvider(factory) {
+        ctx.registrations.push(factory)
+        return () => {}
+      },
+    },
+    registrations: [],
+    effect(effect) { return effect() },
+    on(event, handler) {
+      listeners.push({ event, handler })
+      return () => {}
+    },
+    get() { return undefined },
+    inject() { return () => {} },
+    plugin() { return () => {} },
+    reflect: undefined,
+  }
+
+  apply(ctx, { skillDir: root, providerName: 'cfbridge' })
+  const provider = ctx.registrations[0]({
+    invalidate() {},
+    signal: new AbortController().signal,
+  })
+  const initial = await provider.list({})
+  assert.ok(initial.some(s => s.name === 'alpha'), '初始可见')
+
+  // 宿主写入新名单并广播事件
+  liveConfig = { disabledSkills: ['alpha'] }
+  const docListener = listeners.find(l => l.event === 'settings/document-updated')
+  assert.ok(docListener, '监听器已注册')
+  docListener.handler('cfbridge', { disabledSkills: ['alpha'] })
+
+  assert.deepEqual(provider.disabledSkillNames(), ['alpha'], '名单已同步进运行中的 provider')
+  const after = await provider.list({})
+  assert.ok(!after.some(s => s.name === 'alpha'), '同步后 list 立刻不再返回 alpha')
+
+  // 换命名空间的事件不得误改
+  docListener.handler('other-plugin', { disabledSkills: [] })
+  assert.deepEqual(provider.disabledSkillNames(), ['alpha'], '其它命名空间的事件不影响本插件')
+})
+
 test('Provider discovers metadata and loads body on demand', async () => {
   const root = await fixture()
   const ctx = context()
@@ -394,6 +451,32 @@ test('apply mounts file watcher and emits skills/change on markdown edit when wa
 
   // 调用清理函数释放句柄
   for (const d of disposers) d()
+})
+
+test('setDisabledSkills takes effect at runtime without re-applying the plugin', async () => {
+  // 关闭名单是 volatile 字段：宿主改它时不重启插件，apply 阶段的快照会一直
+  // 停在旧值。这条测试钉住「运行时替换 + invalidate 后立刻生效」这个契约。
+  const root = await fixture()
+  const provider = createSkillProvider({
+    skillDir: root, providerName: 'cfbridge', logger: { warn() {} },
+    rank: 550, cacheEnabled: true, disabledSkills: [], onInvalidate: () => {},
+  })
+  const before = await provider.list({})
+  assert.ok(before.some(s => s.name === 'alpha'), '初始状态 alpha 可见')
+  assert.deepEqual(provider.disabledSkillNames(), [], '初始关闭名单为空')
+
+  // 模拟控制面在运行中关闭 alpha，随后失效缓存
+  provider.setDisabledSkills(['alpha'])
+  provider.invalidate()
+  assert.deepEqual(provider.disabledSkillNames(), ['alpha'], '名单已被运行时替换')
+  const after = await provider.list({})
+  assert.ok(!after.some(s => s.name === 'alpha'), '关闭后 list 不再返回 alpha')
+
+  // 反证：重新放开必须恢复可见，避免名单只能加不能减
+  provider.setDisabledSkills([])
+  provider.invalidate()
+  const restored = await provider.list({})
+  assert.ok(restored.some(s => s.name === 'alpha'), '放开后 alpha 重新可见')
 })
 
 test('invalidate clears the mtime cache and the next list rereads', async () => {
