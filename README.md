@@ -217,12 +217,38 @@ async () => cloudflare.request({
 Run the comprehensive validation suite:
 
 ```powershell
-npm test               # Canonical quality gate (15/15 passed): build, typechecks, provider, healer, panel, controller headless tests & security checks
-npm run check          # Security audit & repository checks (85/85 passed)
-npm run validate:bundle -- --strict-router  # Bundle structure & metadata validation (98/98 passed)
-npm run test:wrangler  # Wrangler CLI read-only contract verification (4/4 passed)
+npm test               # Canonical quality gate: build, typechecks, provider, healer, panel, controller headless tests & security checks
+npm run check          # Security audit & repository checks
+npm run validate:bundle -- --strict-router  # Bundle structure & metadata validation
+npm run test:wrangler  # Wrangler CLI read-only contract verification
 npm run dump:config    # Inspect active profile composition layer
 ```
+
+---
+
+## Performance Notes
+
+`loadMode` / `mcpEnabled` / `disabledSkills` are volatile settings read through
+`settings.describe()`. That call re-parses the entire profile configuration tree
+(every bundle's `package.json` and `cordis.patch.yml`, with YAML composition and
+plugin-compatibility evaluation) — measured at several hundred milliseconds on a
+55k-file profile.
+
+These getters sit on two hot paths: `installToolGuard` (every tool invocation) and
+`systemPrompt.section` (every prompt build). Calling `describe()` per read left the
+host pinned at ~100% of one CPU core and blocked all HTTP requests for over 20
+minutes after startup.
+
+Since the performance fix, the three getters share a 2-second TTL snapshot: a single
+`describe()` fills all volatile fields, and every getter within the window reads
+from memory. Measured result: CPU down to 3–4%, HTTP response from a 20-second
+timeout to 2–121 ms.
+
+A pure event-driven cache would not work here: `dsh-settings` only emits
+`settings/document-updated` from inside `describe()` — the `update` / `write` paths
+do not emit. Without a TTL, a panel change would never invalidate the cache.
+`invalidateVolatileCache()` still runs on the event to shorten the normal path,
+while the TTL guarantees a refresh within at most 2 seconds.
 
 ---
 

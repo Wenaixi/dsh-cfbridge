@@ -6,6 +6,34 @@
 
 ## [Unreleased]
 
+## [0.14.6] - 2026-12-06
+
+### Fixed
+
+- **三个 volatile 查询函数每次都全量重解析 profile 配置树，导致宿主主线程长期满载**：
+  `getLoadMode` / `getMcpEnabled` / `getDisabledSkills` 原本每次调用都执行
+  `settings.describe()`。该方法不是「读一个字段」，而是重新解析整个 profile：
+  `loadProfileDirectory` 会遍历所有 bundle 的 `package.json` 与 `cordis.patch.yml`、
+  逐层 YAML 解析、并评估插件版本兼容性。实测在本机 5.5 万文件的 profile 上单次
+  开销可达数百毫秒，而这三个 getter 位于两条热路径——`installToolGuard`（每次工具
+  调用）与 `systemPrompt.section`（每次生成系统提示词）。累积结果是宿主持久占用
+  约一个 CPU 核心、HTTP 请求全部排队。实测 web 实例启动后 21.5 分钟仍维持 100%
+  CPU、浏览器打开 `?token=` 地址后无限转圈。
+  现改为 2 秒 TTL 缓存：一次 `describe()` 把三个 volatile 字段全部装入快照
+  （`refreshVolatileCache`），窗口内所有 getter 只读内存（`volatileSnapshot`）。
+  实测修复后 CPU 降到 3~4%，HTTP 响应从 20 秒超时变为 2~121 毫秒。
+  为什么是 TTL 而不是纯事件失效：宿主 `dsh-settings` 只在 `describe()` 内部
+  emit `settings/document-updated`，`update` / `write` 路径不 emit。纯事件缓存会在
+  用户在面板改设置后永远读到旧值。TTL 保证最多 2 秒刷新一次，该延迟对面板操作
+  不可感知。`settings/document-updated` 监听器首行同时调用 `invalidateVolatileCache()`
+  以缩短正常路径的延迟。
+
+### Changed
+
+- **配置树缓存后的字段语义保持不变**：三个 getter 的返回值语义、降级路径
+  （`healed.loadMode` / `healed.mcpEnabled` / `healed.disabledSkills`）与异常捕获
+  行为全部保留；关闭名单仍然过滤非字符串与空串。
+
 ## [0.14.5] - 2026-12-05
 
 ### Fixed

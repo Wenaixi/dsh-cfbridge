@@ -1086,46 +1086,101 @@ export function apply(ctx: Context, config: Config = {
     )
   }
 
-  const getLoadMode = (): LoadMode => {
-    if (settings !== undefined && typeof settings.describe === 'function') {
-      try {
-        const view = settings.describe().find((entry: any) => entry.ns === providerName)
-        const live = (view as any)?.user?.loadMode ?? (view as any)?.value?.loadMode
-        if (live === 'preset' || live === 'global') return live
-      } catch {}
-    }
-    return healed.loadMode
+  // 缓存 volatile 字段的读取结果。
+  //
+  // 为什么不每次现读：settings.describe() 不是「读一个字段」，而是重新解析整个
+  // profile 配置树（loadProfileDirectory 会遍历所有 bundle 的 package.json 与
+  // cordis.patch.yml、逐层做 YAML 解析、评估插件版本兼容性）。实测在本机
+  // 5.5 万文件的 profile 上单次开销可达数百毫秒，而这些 getter 在每次工具调用
+  // （installToolGuard）与每次系统提示词生成（systemPrompt.section）时都会被调用，
+  // 累积起来会让宿主主线程长期满载、HTTP 请求全部排队。
+  //
+  // 为什么用 TTL 而不是纯事件失效：宿主的 settings.describe() 是唯一 emit
+  // settings/document-updated 的地方，而 update/write 路径不 emit。纯事件缓存会在
+  // 「面板改设置后事件不触发」的情况下永远读到旧值。TTL 保证最终一致性，
+  // 2 秒的延迟对面板操作完全不可感知，同时把高频读取开销压到每 2 秒最多一次。
+  interface VolatileSnapshot {
+    loadMode?: LoadMode
+    mcpEnabled?: boolean
+    disabledSkills?: string[]
+    at?: number
+  }
+  const VOLATILE_TTL_MS = 2000
+  let volatileCache: VolatileSnapshot = {}
+
+  /** 清空 volatile 缓存。写路径后可主动调用以保证即时生效。 */
+  const invalidateVolatileCache = (): void => {
+    volatileCache = {}
   }
 
-  const getMcpEnabled = (): boolean => {
-    if (settings !== undefined && typeof settings.describe === 'function') {
-      try {
-        const view = settings.describe().find((entry: any) => entry.ns === providerName)
-        const live = (view as any)?.user?.mcpEnabled ?? (view as any)?.value?.mcpEnabled
-        if (typeof live === 'boolean') return live
-      } catch {}
+  const cacheFresh = (): boolean =>
+    volatileCache.at !== undefined && Date.now() - volatileCache.at < VOLATILE_TTL_MS
+
+  const readVolatileView = (): any => {
+    if (settings === undefined || typeof settings.describe !== 'function') return undefined
+    try {
+      return settings.describe().find((entry: any) => entry.ns === providerName)
+    } catch {
+      return undefined
     }
-    return healed.mcpEnabled
   }
 
   /**
-   * 实时读取关闭名单。
+   * 一次 describe() 把三个 volatile 字段全部读进缓存。
+   *
+   * 这是为了避免 「getMcpEnabled 触发一次重载、紧接着 getLoadMode 又触发一次」
+   * ——installToolGuard 与 systemPrompt.section 都在同一调用链里连读多个字段。
+   * 一次读取填满整个快照，TTL 窗口内所有 getter 都只读内存。
+   */
+  const refreshVolatileCache = (): void => {
+    const view = readVolatileView()
+    const next: VolatileSnapshot = {}
+
+    const mode = (view as any)?.user?.loadMode ?? (view as any)?.value?.loadMode
+    if (mode === 'preset' || mode === 'global') next.loadMode = mode
+
+    const mcp = (view as any)?.user?.mcpEnabled ?? (view as any)?.value?.mcpEnabled
+    if (typeof mcp === 'boolean') next.mcpEnabled = mcp
+
+    const disabled = (view as any)?.user?.disabledSkills ?? (view as any)?.value?.disabledSkills
+    if (Array.isArray(disabled)) {
+      next.disabledSkills = disabled.filter(
+        (name: unknown): name is string => typeof name === 'string' && name.length > 0,
+      )
+    }
+
+    // 即使 describe 返回 undefined（settings 不可用），也记时间戳：
+    // 否则每次读取都会重试 describe，反而放大开销。
+    next.at = Date.now()
+    volatileCache = next
+  }
+
+  /** 返回当前有效的 volatile 快照，必要时刷新一次。 */
+  const volatileSnapshot = (): VolatileSnapshot => {
+    if (!cacheFresh()) refreshVolatileCache()
+    return volatileCache
+  }
+
+  const getLoadMode = (): LoadMode => {
+    const snapshot = volatileSnapshot()
+    return snapshot.loadMode ?? healed.loadMode
+  }
+
+  const getMcpEnabled = (): boolean => {
+    const snapshot = volatileSnapshot()
+    return snapshot.mcpEnabled ?? healed.mcpEnabled
+  }
+
+  /**
+   * 读取关闭名单。
    *
    * 关闭名单是 volatile 字段：宿主改它时只把新值原地写进运行中 fiber 的引用，
-   * 不重启插件，所以 apply 阶段那份快照永远不会过期。必须每次现读，
-   * 否则用户在面板关掉某个技能后，要重启宿主才生效。
+   * 不重启插件。缓存按 TTL 失效，面板上关掉的技能最多 2 秒后不再被模型检索到，
+   * 同时避免每次检索都重解析整棵配置树。
    */
   const getDisabledSkills = (): string[] => {
-    if (settings !== undefined && typeof settings.describe === 'function') {
-      try {
-        const view = settings.describe().find((entry: any) => entry.ns === providerName)
-        const live = (view as any)?.user?.disabledSkills ?? (view as any)?.value?.disabledSkills
-        if (Array.isArray(live)) {
-          return live.filter((name: unknown): name is string => typeof name === 'string' && name.length > 0)
-        }
-      } catch {}
-    }
-    return healed.disabledSkills
+    const snapshot = volatileSnapshot()
+    return snapshot.disabledSkills ?? healed.disabledSkills
   }
 
   // 去重并丢弃空串：配置由 UI 写回，脏值不应变成一次真实比对。
@@ -1214,9 +1269,11 @@ export function apply(ctx: Context, config: Config = {
 
     const disposeSettingsListener = (ctx as any).on('settings/document-updated', (ns: string) => {
       if (ns === providerName) {
-        // 关闭名单是 volatile 字段，宿主改动不会重启插件，apply 阶段的快照
-        // 永远停在旧值。这里必须把最新名单同步给 runtime，否则面板上关掉的
-        // 技能在宿主重启前仍然可以被模型检索到。
+        // 先失效 volatile 缓存，再让下面各 getter 重新读取。
+        // 顺序不能颠倒：invalidate 必须在任何读取之前，否则会读到旧值。
+        invalidateVolatileCache()
+        // 关闭名单是 volatile 字段，宿主改动不会重启插件，缓存里的旧名单
+        // 必须立即换成新值，否则面板上关掉的技能在宿主重启前仍可被检索。
         runtime.setDisabledSkills(getDisabledSkills())
         if (!isPublishingCatalog) {
           runtime.invalidate()

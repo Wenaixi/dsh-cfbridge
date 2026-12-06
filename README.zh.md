@@ -179,13 +179,32 @@ cfbridge 导出标准 Schemastery Schema，可在 profile 的 `cordis.patch.yml`
 ## 验证与维护
 
 ```powershell
-npm run check              # 仓库配置 + 安全检查（本机装 bundle 时 85 项，CI/干净环境 84 项，两边均 0 失败）
-npm run validate:bundle -- --strict-router  # manifest + 14 个技能结构校验（98 项）
-npm run test:wrangler      # Wrangler CLI 只读验证（4 项）
-npm run test               # 综合质量门禁（15/15 步骤全绿）：构建、双向类型检查、Provider、配置自愈、面板与脱机控制器单测、安全校验
+npm run check              # 仓库配置 + 安全检查
+npm run validate:bundle -- --strict-router  # manifest + 14 个技能结构校验
+npm run test:wrangler      # Wrangler CLI 只读验证
+npm test                   # 综合质量门禁：构建、双向类型检查、Provider、配置自愈、面板与脱机控制器单测、安全校验
 npm run dump:config        # 查看当前 profile 中 cfbridge 这一层（--raw 不过滤）
 npm run repair:config      # 配置自动体检与自愈：支持断电截断/语法损坏 YAML 自动提取抢救、强制 .bak 备份与干净重生成
 ```
+
+## 性能说明
+
+`loadMode` / `mcpEnabled` / `disabledSkills` 三个 volatile 字段经 `settings.describe()`
+读取。该调用会重新解析整个 profile 配置树（遍历所有 bundle 的 `package.json` 与
+`cordis.patch.yml`，逐层 YAML 组合并评估插件版本兼容性）——在 5.5 万文件的 profile 上
+实测单次可达数百毫秒。
+
+这三个 getter 位于两条热路径：`installToolGuard`（每次工具调用）与
+`systemPrompt.section`（每次生成系统提示词）。若每次读取都调用 `describe()`，
+宿主持久占用约一个 CPU 核心，启动后 20 分钟以上 HTTP 请求全部排队。
+
+性能修复后，三个 getter 共用一份 2 秒 TTL 快照：一次 `describe()` 填满全部 volatile
+字段，窗口内所有读取都走内存。实测 CPU 降至 3~4%，HTTP 响应从 20 秒超时变为 2~121 毫秒。
+
+纯事件驱动缓存在此不可行：宿主 `dsh-settings` 只在 `describe()` 内部 emit
+`settings/document-updated`，`update` / `write` 路径不 emit。没有 TTL 时，面板改设置
+永远不会使缓存失效。`invalidateVolatileCache()` 仍会在事件到达时执行以缩短正常路径
+延迟，而 TTL 保证最多 2 秒内必定刷新。
 
 ## 启停控制
 
@@ -233,7 +252,7 @@ dsh plugin --profile <profile> remove @wenaixi/cfbridge
 
 - **同步官方 Skills 快照**：`npm run sync:vendor`（仅补缺失）/ `sync:vendor:force`（强制刷新）。快照头部含 `vendored from cloudflare/skills@main on YYYY-MM-DD` 注释；SKILL.md 内的 raw.githubusercontent.com 链接作为“永远最新”兜底。
 - **版本**：本地 `package.json` 为权威，跟随 npm `latest`。发布流程：改 version → 补 CHANGELOG.md 小节 → 打 `vX.Y.Z` tag 推送，CI 自动测试 + npm publish + GitHub Release。
-- **验证入口只有一个**：CI 与 Release 都调用 `npm test`（13 步：构建、Host 与客户端两类类型检查、Provider/元数据/客户端面板/Wrangler 入口/门禁契约/脚本共享模块/demo 七个行为测试文件、安全检查、严格结构校验、Wrangler 只读）。改门禁只改 `scripts/test.js`，不要在 workflow 里另写一套——`tests/workflow-gate.test.mjs` 会断言这一点。
+- **验证入口只有一个**：CI 与 Release 都调用 `npm test`（涵盖构建、Host 与客户端两类类型检查、Provider/元数据/客户端面板/Wrangler 入口/门禁契约/脚本共享模块/demo 行为测试文件、安全检查、严格结构校验、Wrangler 只读）。改门禁只改 `scripts/test.js`，不要在 workflow 里另写一套——`tests/workflow-gate.test.mjs` 会断言这一点。
 - **行尾与元数据判定**：仓库无 `.gitattributes`，同一文件在 Windows 工作区是 CRLF、在 Linux checkout 是 LF。SKILL.md 的索引元数据判定（`scripts/lib/skill-metadata.js`）必须在两种行尾下都成立，已实测 14 个技能全部通过；该判定由门禁与测试共用，只有一份实现。
 - **已验证能力（门禁）**：门禁不再读源码文本，改为 `import` 构建产物断言真实行为（新增 `scripts/lib/provider-contract.js`，`check.js` 与 `validate-bundle.js` 共用）—— 对照实验证明旧做法会双向失效（常量改名即误报、Provider 注册被短路仍全绿）；客户端半侧 `src/client.entry.ts` 此前完全不被类型检查，现由 `tsconfig.client.json` + 类型桩覆盖并接入 `npm test`；技能开关的 invocation 投影收敛为单一泛型实现 `projectInvocation`（`list()` 与 `get()` 共用）；`SkillProviderOptions` 具名选项对象取代 8 个位置参数；`apply()` 拆为 `SkillRuntime` 接缝加四条独立效果安装器。
 - **已验证能力（隔离 DSH 新实例实测）**：tarball 与目录两种安装路径、`--dump-config` 展开 `mcp-cloudflare`/`cfbridge` 两层、14 个技能发现与按需读取、mtime 缓存自动失效、`invalidate()` 清缓存、watcher 实时热刷新（增/删目录、编辑 SKILL.md 均广播 `skills/change`）、SkillRegistry 注册/重名拒绝/注销/事件广播链路、`install:bundle`/`uninstall:bundle` 幂等与旧软链清理、插件页面板逐技能开关（14 技能 × 模型/人类两个开关）与落盘回读；无 token 时优雅降级（`failOnStartupError: false`，wrangler 透传友好报错）；追踪文件与历史均无 token。
