@@ -34,6 +34,11 @@
   （`healed.loadMode` / `healed.mcpEnabled` / `healed.disabledSkills`）与异常捕获
   行为全部保留；关闭名单仍然过滤非字符串与空串。
 
+- **README 安装命令改用 profile 占位符**：此前写死 `--profile web`，等于默认所有人
+  都跑 web profile；改成 `--profile <profile>` 并说明如何替换。DSH 徽章从笼统的
+  `Bundle` 改为 `0.2.x`，文本由新增的 `scripts/update-badges.mjs` 从 `engines.dsh`
+  自动推导，避免手写徽章与声明漂移。
+
 ## [0.14.5] - 2026-12-05
 
 ### Fixed
