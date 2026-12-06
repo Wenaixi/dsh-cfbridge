@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/@wenaixi%2Fcfbridge?label=npm)](https://www.npmjs.com/package/@wenaixi/cfbridge)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-Bundle-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.2.x-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-5FA04E)](https://nodejs.org)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D11-F69220)](https://pnpm.io)
 
@@ -16,7 +16,7 @@ A DeepSeek Harness (DSH) global bundle bridging Cloudflare's official Code Mode 
 
 ## Install
 
-**Prerequisites**: A runnable DSH installation (`dsh --profile web`); Node and pnpm engines listed in the badges above; a Cloudflare API token — recommended: Account token (`cfat_` with `Account Resources: Read`) or Zone token (`cfut_` for DNS operations).
+**Prerequisites**: A runnable DSH installation (`dsh --profile <profile>`); Node and pnpm engines listed in the badges above; a Cloudflare API token — recommended: Account token (`cfat_` with `Account Resources: Read`) or Zone token (`cfut_` for DNS operations).
 
 ### Step 1: Provide API Token
 Add your token to your private environment file (git-ignored, never commit real credentials):
@@ -31,10 +31,10 @@ Choose one of the installation methods below:
 
 ```powershell
 # Method A - npm (Recommended)
-dsh plugin --profile web add @wenaixi/cfbridge
+dsh plugin --profile <profile> add @wenaixi/cfbridge
 
 # Method B - GitHub direct install
-dsh plugin --profile web add github:Wenaixi/dsh-cfbridge
+dsh plugin --profile <profile> add github:Wenaixi/dsh-cfbridge
 
 # Method C - Local clone & build
 git clone https://github.com/Wenaixi/dsh-cfbridge.git; cd dsh-cfbridge
@@ -45,11 +45,11 @@ npm run install:bundle            # Installs to web profile by default; use -- -
 Pin a version by appending `@<version>` or `#v<version>` (check `npm view @wenaixi/cfbridge version`).
 
 ### Step 3: Restart & Verify
-Restart DSH (`dsh --profile web`). New sessions automatically acquire `mcp__cloudflare__docs/search/execute` tools and the `cfbridge` skill.
+Restart DSH (`dsh --profile <profile>`). New sessions automatically acquire `mcp__cloudflare__docs/search/execute` tools and the `cfbridge` skill.
 Verify configuration with:
 
 ```powershell
-dsh --profile web --dump-config | Select-String "cfbridge"
+dsh --profile <profile> --dump-config | Select-String "cfbridge"
 ```
 
 ---
@@ -186,7 +186,7 @@ cfbridge features an integrated self-healing engine to recover corrupted or malf
   ```powershell
   node scripts/repair-config.js                       # Diagnose & heal root cordis.patch.yml
   node scripts/repair-config.js --file <path>         # Heal specified config file
-  node scripts/repair-config.js --profile web         # Heal web profile configuration
+  node scripts/repair-config.js --profile <profile>         # Heal web profile configuration
   node scripts/repair-config.js --dry-run             # Dry-run inspection without modifying files
   ```
 
@@ -230,11 +230,11 @@ npm run dump:config    # Inspect active profile composition layer
 
 ```powershell
 # Enable
-dsh plugin --profile web add @wenaixi/cfbridge
+dsh plugin --profile <profile> add @wenaixi/cfbridge
 
 # Disable / Uninstall
-dsh plugin --profile web remove @wenaixi/cfbridge
-# or: npm run uninstall:bundle -- --profile web
+dsh plugin --profile <profile> remove @wenaixi/cfbridge
+# or: npm run uninstall:bundle -- --profile <profile>
 ```
 
 ---

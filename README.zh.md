@@ -4,7 +4,7 @@
 
 [![npm](https://img.shields.io/npm/v/@wenaixi%2Fcfbridge?label=npm)](https://www.npmjs.com/package/@wenaixi/cfbridge)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-Bundle-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.2.x-7c3aed)](https://github.com/deepseek-ai/deepseek-harness)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-5FA04E)](https://nodejs.org)
 [![pnpm](https://img.shields.io/badge/pnpm-%3E%3D11-F69220)](https://pnpm.io)
 
@@ -16,7 +16,7 @@ DSH Bundle 组合包：装到 web profile 后**所有会话全局可见** Cloudf
 
 ## 安装
 
-**前提**：DSH 可启动（`dsh --profile web`）；本次重构的本地验证请先阅读 [`demo/README.md`](./demo/README.md) 并使用独立 `DSH_HOME`；已装 pnpm（`dsh plugin` 透传给它）；Cloudflare API token —— 推荐 account token（`cfat_`，带 `Account Resources: Read`），DNS 操作用 Zone 范围的用户 token（`cfut_`）。
+**前提**：DSH 可启动（`dsh --profile <profile>`）；本次重构的本地验证请先阅读 [`demo/README.md`](./demo/README.md) 并使用独立 `DSH_HOME`；已装 pnpm（`dsh plugin` 透传给它）；Cloudflare API token —— 推荐 account token（`cfat_`，带 `Account Resources: Read`），DNS 操作用 Zone 范围的用户 token（`cfut_`）。
 
 **第 1 步 — 写入 token**（私有文件，git 忽略，勿写入任何被跟踪文件）：
 
@@ -29,10 +29,10 @@ CLOUDFLARE_API_TOKEN=请替换为你的token
 
 ```powershell
 # 方式 A — npm（推荐）
-dsh plugin --profile web add @wenaixi/cfbridge
+dsh plugin --profile <profile> add @wenaixi/cfbridge
 
 # 方式 B — GitHub 直装（仓库已提交 lib/ 构建产物；若 pnpm 阻止 prepare，请允许本地构建脚本）
-dsh plugin --profile web add github:Wenaixi/dsh-cfbridge
+dsh plugin --profile <profile> add github:Wenaixi/dsh-cfbridge
 
 # 方式 C — clone 后本地安装
 git clone https://github.com/Wenaixi/dsh-cfbridge.git; cd dsh-cfbridge
@@ -44,7 +44,7 @@ npm run install:bundle            # 默认装到 web；其他 profile 加 -- --p
 
 本地重构版本采用 TypeScript：发布包包含 `lib/` 构建产物，源码改动后先执行 `npm run build`。安装后 Provider 会从 `skills/*/SKILL.md` 读取索引，并按需加载正文。
 
-**第 3 步 — 重启并验证**：重启 `dsh --profile web` 后任意新会话应看到 `mcp__cloudflare__docs/search/execute` 与 `cfbridge` Skill；也可用 `dsh --profile web --dump-config | Select-String "cfbridge"` 检查。
+**第 3 步 — 重启并验证**：重启 `dsh --profile <profile>` 后任意新会话应看到 `mcp__cloudflare__docs/search/execute` 与 `cfbridge` Skill；也可用 `dsh --profile <profile> --dump-config | Select-String "cfbridge"` 检查。
 
 ## 它是什么
 
@@ -191,10 +191,10 @@ npm run repair:config      # 配置自动体检与自愈：支持断电截断/�
 
 ```powershell
 # 启用
-dsh plugin --profile web add @wenaixi/cfbridge
+dsh plugin --profile <profile> add @wenaixi/cfbridge
 # 停用（uninstall:bundle 会清理 dependency、bundles 层及旧版 skill 软链残留）
-dsh plugin --profile web remove @wenaixi/cfbridge
-# 或：npm run uninstall:bundle -- --profile web
+dsh plugin --profile <profile> remove @wenaixi/cfbridge
+# 或：npm run uninstall:bundle -- --profile <profile>
 ```
 
 **热切换（disabled 覆写，不卸载）**：在 `%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml` 末尾追加完整重写 `mcp-cloudflare` 的块（DSH 后层按行胜出，必须重述整行 config）：
