@@ -206,6 +206,26 @@ npm run repair:config      # 配置自动体检与自愈：支持断电截断/�
 永远不会使缓存失效。`invalidateVolatileCache()` 仍会在事件到达时执行以缩短正常路径
 延迟，而 TTL 保证最多 2 秒内必定刷新。
 
+### 工具守卫回声过滤
+
+`syncAgentRestriction` 在宿主广播 `tools/change` 时调用 `tools.restrict()` 与
+`tools.guard()`。宿主会为这两次调用各自注册 effect layer 并再次广播
+`tools/change`，形成自激环：
+
+```
+tools/change → sync → restrict → tools/change → ...
+```
+
+打开 Web 界面（会创建 agent）即可复现：调用栈深达 **7319 层**，CPU 约 107%，
+内存三分钟内从 376 MB 涨到 3025 MB，HTTP 请求完全无响应。
+
+修复方式是在 `selfEmitted` 中记录正在进行的 `restrict`/`guard` 调用数，计数非零时
+丢弃 `tools/change`——那是本插件自己引发的回声。外部真实变更（异步 MCP 客户端
+上线、插件加载）到达时计数为 0，仍会同步处理，因此
+「工具集合变化必须立刻重限制」的安全契约不受影响。
+
+修复后：CPU 稳定在 1.6~3.8%，内存保持 415 MB，响应 1~3 毫秒。
+
 ## 启停控制
 
 ```powershell

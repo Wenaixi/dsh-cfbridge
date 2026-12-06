@@ -250,6 +250,29 @@ do not emit. Without a TTL, a panel change would never invalidate the cache.
 `invalidateVolatileCache()` still runs on the event to shorten the normal path,
 while the TTL guarantees a refresh within at most 2 seconds.
 
+### Tool-guard echo filter
+
+`syncAgentRestriction` applies `tools.restrict()` and `tools.guard()` whenever the
+host emits `tools/change`. The host registers an effect layer and broadcasts
+`tools/change` for each of those calls, producing a self-exciting loop:
+
+```
+tools/change -> sync -> restrict -> tools/change -> ...
+```
+
+Opening the web UI (which creates an agent) reproduced this with a **7,319-frame**
+call stack, ~107% CPU, and memory growing from 376 MB to 3,025 MB in three
+minutes, leaving HTTP requests unresponsive.
+
+The fix counts in-flight `restrict`/`guard` calls in `selfEmitted` and drops a
+`tools/change` event while that count is non-zero — it is our own echo. Genuine
+external changes (a late MCP client coming online, plugins loading) arrive with
+the counter at 0 and are still handled synchronously, so the security contract
+"tool set changed ⇒ re-restrict immediately" is preserved.
+
+After the fix: CPU settles at 1.6–3.8%, memory holds at 415 MB, responses in
+1–3 ms.
+
 ---
 
 ## Management & Removal

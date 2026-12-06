@@ -10,18 +10,35 @@
 
 ### Fixed
 
+- **`tools/change` 与自身重限制自激成死循环，宿主 CPU 满核、内存暴涨**：
+  `syncAgentRestriction` 在 `tools/change` 事件中调用 `tools.restrict()` 与
+  `tools.guard()`，而宿主 `dsh-tools` 会为每一次 restrict/guard 建立 effect layer
+  并广播 `tools/change`。于是形成
+  `tools/change → sync → restrict → tools/change → ...` 的自激环。
+  实测打开浏览器（触发 `agent/created`）后，调用栈深达 **7319 层**，
+  CPU 约 107%（超过单核）、内存 1 分钟内从 376 MB 涨到 1322 MB 并继续增长，
+  三分钟后达 3025 MB，HTTP 请求 10 秒超时无响应。
+  现加**回声过滤**：restrict/guard 调用期间置 `selfEmitted` 计数，
+  `tools/change` 监听器见到非零即丢弃——那是本插件自己刚引发的回声。
+  外部真实变更（异步 MCP 上线、插件加载）时计数为 0，照常同步，
+  「工具集合变化必须立刻重限制」的安全契约不受影响。
+  实测修复后：同样打开浏览器，CPU 回落至 1.6~3.8%、内存稳定在 415 MB、
+  响应 1~3 ms；线程数从 19 回到 16。
+
+- **重入防护补齐**：`syncAgentRestriction` 外面加 `agentSyncDepth` 同步重入保护与
+  `agentSyncPending` 合并标记，防止同步路径上的嵌套重入。
+  参数语义保持区分：`agent/created` 只同步新建的会话（既有测试契约），
+  `tools/change` 才遍历全表。
+
 - **三个 volatile 查询函数每次都全量重解析 profile 配置树，导致宿主主线程长期满载**：
   `getLoadMode` / `getMcpEnabled` / `getDisabledSkills` 原本每次调用都执行
   `settings.describe()`。该方法不是「读一个字段」，而是重新解析整个 profile：
   `loadProfileDirectory` 会遍历所有 bundle 的 `package.json` 与 `cordis.patch.yml`、
   逐层 YAML 解析、并评估插件版本兼容性。实测在本机 5.5 万文件的 profile 上单次
   开销可达数百毫秒，而这三个 getter 位于两条热路径——`installToolGuard`（每次工具
-  调用）与 `systemPrompt.section`（每次生成系统提示词）。累积结果是宿主持久占用
-  约一个 CPU 核心、HTTP 请求全部排队。实测 web 实例启动后 21.5 分钟仍维持 100%
-  CPU、浏览器打开 `?token=` 地址后无限转圈。
+  调用）与 `systemPrompt.section`（每次生成系统提示词）。
   现改为 2 秒 TTL 缓存：一次 `describe()` 把三个 volatile 字段全部装入快照
   （`refreshVolatileCache`），窗口内所有 getter 只读内存（`volatileSnapshot`）。
-  实测修复后 CPU 降到 3~4%，HTTP 响应从 20 秒超时变为 2~121 毫秒。
   为什么是 TTL 而不是纯事件失效：宿主 `dsh-settings` 只在 `describe()` 内部
   emit `settings/document-updated`，`update` / `write` 路径不 emit。纯事件缓存会在
   用户在面板改设置后永远读到旧值。TTL 保证最多 2 秒刷新一次，该延迟对面板操作
