@@ -6,7 +6,7 @@
 
 ## [Unreleased]
 
-## [0.14.6] - 2026-12-06
+## [0.14.7] - 2026-12-06
 
 ### Fixed
 
@@ -29,6 +29,15 @@
   `agentSyncPending` 合并标记，防止同步路径上的嵌套重入。
   参数语义保持区分：`agent/created` 只同步新建的会话（既有测试契约），
   `tools/change` 才遍历全表。
+
+### Changed
+
+- **零行为变更**：重入防护与回声过滤只改变「事件何时触发同步」，
+  `syncAgentRestriction` 的判断逻辑、限制集合与守卫返回值全部未变。
+
+## [0.14.6] - 2026-12-06
+
+### Fixed
 
 - **三个 volatile 查询函数每次都全量重解析 profile 配置树，导致宿主主线程长期满载**：
   `getLoadMode` / `getMcpEnabled` / `getDisabledSkills` 原本每次调用都执行
